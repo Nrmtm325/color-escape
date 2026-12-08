@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#11131a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>颜色大逃亡</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: #11131a; color: #e8e8ee;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    user-select: none; -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  #app {
+    position: relative;
+    width: 100%; max-width: 520px; height: 100%;
+    display: flex; flex-direction: column;
+    padding: calc(10px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .hud { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #7c8298; margin-bottom: 6px; }
+  .hudSide { display: flex; align-items: baseline; gap: 3px; }
+  .hudSide b { color: #e8e8ee; font-size: 17px; font-weight: 700; }
+  .hud .lives { color: #ff6b6b; font-size: 15px; letter-spacing: 2px; }
+
+  /* 连击：放大、分级变色、每加一次弹一下 */
+  .comboWrap {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 76px; line-height: 1;
+  }
+  .comboWrap b {
+    font-size: 27px; font-weight: 800; color: #6a7089;
+    display: inline-block;
+    transform-origin: center;
+  }
+  .comboWrap i { font-style: normal; font-size: 9px; color: #5b6178; letter-spacing: 1.5px; margin-top: 1px; }
+  .comboWrap b em.x {
+    font-style: normal; font-size: .5em; opacity: .7;
+    margin-right: 1px; vertical-align: .22em; font-weight: 800;
+  }
+  .comboWrap[data-tier="1"] b { color: #ffd24d; }
+  .comboWrap[data-tier="2"] b { color: #ff9a3c; }
+  .comboWrap[data-tier="3"] b { color: #ff4d4f; text-shadow: 0 0 14px rgba(255,77,79,.75); }
+  .comboWrap[data-tier="4"] b { color: #ffe000; text-shadow: 0 0 16px rgba(255,224,0,.9); }
+  .comboWrap b.pop { animation: comboPop .3s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes comboPop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.5); }
+    100% { transform: scale(1); }
+  }
+  .comboWrap b.drop { animation: comboDrop .35s ease-out; }
+  @keyframes comboDrop {
+    0%   { transform: scale(1.2) translateY(0); color: #ff4d4f; }
+    100% { transform: scale(1) translateY(0); }
+  }
+
+  .timerwrap { height: 6px; background: #1c2030; border-radius: 3px; overflow: hidden; margin-bottom: 10px; }
+  #timerbar { height: 100%; width: 100%; background: #5ec8ff; border-radius: 3px; transform-origin: left center; transition: background .12s; }
+  #timerbar.warn { background: #ffd24d; }
+  #timerbar.danger { background: #ff4d4f; }
+  #timerbar.pause { background: #3a4055; }
+
+  #rulebar {
+    text-align: center; padding: 11px 8px; border-radius: 12px;
+    font-size: 17px; font-weight: 700; letter-spacing: 3px;
+    background: #1c2030; color: #8b8fa3;
+    margin-bottom: 12px; flex-shrink: 0;
+  }
+  #rulebar.m0 { background: #1f3a5c; color: #8fc4ff; box-shadow: inset 0 0 0 1px #2e5b8f; }
+  #rulebar.m1 { background: #5c1f3a; color: #ff9fc4; box-shadow: inset 0 0 0 1px #8f2e5b; }
+  #rulebar.m2 { background: #1f5c43; color: #7dffb8; box-shadow: inset 0 0 0 1px #2e8f6a; }
+  #rulebar.flash { animation: rflash .42s ease-out; }
+  @keyframes rflash {
+    0%,100% { filter: brightness(1); transform: scale(1); }
+    50% { filter: brightness(2.4); transform: scale(1.05); }
+  }
+  #rulebar.pending { animation: rpulse .55s ease-in-out infinite; }
+  @keyframes rpulse {
+    0%,100% { filter: brightness(1) saturate(1);     transform: scale(1); }
+    50%     { filter: brightness(1.75) saturate(1.4); transform: scale(1.03); }
+  }
+
+  #stage {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #181b25; border-radius: 18px; margin-bottom: 14px;
+    border: 2px solid #222736; transition: border-color .15s, background .15s;
+    gap: 10px; min-height: 0; position: relative;
+  }
+  #stage.ok { border-color: #3ddc84; background: #16241e; }
+  #stage.bad { border-color: #ff4d4f; background: #26161a; }
+  #shape { font-size: min(17vw, 90px); line-height: 1; }
+  #word { font-size: min(24vw, 128px); font-weight: 800; line-height: 1; }
+
+  #hint { position: absolute; bottom: 10px; font-size: 12px; color: #5b6178; letter-spacing: 1px; }
+
+  #pad { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex-shrink: 0; }
+  .btn {
+    height: min(15vh, 78px); border-radius: 16px; border: 3px solid transparent;
+    font-size: 21px; font-weight: 800; color: #0d0f15;
+    cursor: pointer; transition: transform .07s, filter .12s, border-color .12s;
+    font-family: inherit;
+  }
+  .btn:active { transform: scale(.95); }
+  .btn:disabled { opacity: .28; transform: scale(.97); }
+  .btn.hint { border-color: #fff; }
+
+  .overlay {
+    position: absolute; inset: 0; z-index: 30;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 26px;
+    background: #0e1017; border-radius: 18px;
+    overflow-y: auto;
+  }
+  .overlay.show { display: flex; }
+  .overlay h1 { font-size: 29px; margin-bottom: 6px; letter-spacing: 2px; }
+  .overlay h2 { font-size: 21px; margin-bottom: 10px; }
+  .overlay .sub { font-size: 13px; color: #7c8298; line-height: 2; }
+  .overlay .lines { font-size: 14px; color: #c8ccd8; line-height: 2.1; margin: 12px 0; }
+  .overlay .lines b { color: #ffd24d; }
+  .big { font-size: min(17vw, 66px); font-weight: 800; color: #5ec8ff; line-height: 1.1; margin: 6px 0 2px; }
+  .btn2 {
+    margin-top: 20px; padding: 14px 0; width: min(280px, 78vw); border-radius: 14px; border: none;
+    background: #ffd24d; color: #0d0f15; font-size: 17px; font-weight: 800; cursor: pointer;
+    font-family: inherit;
+  }
+  .btn2.ghost { background: #2a2f40; color: #c8ccd8; font-size: 15px; margin-top: 10px; padding: 12px 0; }
+  #cardImg { width: min(64vw, 240px); border-radius: 14px; margin-top: 12px; display: none; }
+  #cardTip { font-size: 12px; color: #7c8298; margin-top: 8px; display: none; }
+
+  .diffs { display: flex; gap: 7px; margin-top: 16px; }
+  .diff {
+    padding: 10px 13px; border-radius: 10px; border: 2px solid #2a2f40;
+    background: #181b25; color: #7c8298; font-size: 14px; font-weight: 700;
+    cursor: pointer; font-family: inherit; transition: transform .07s;
+  }
+  .diff:active { transform: scale(.95); }
+  .diff.on { border-color: #ffd24d; color: #ffd24d; background: #2b2410; }
+
+  .mute {
+    background: none; border: none; font-size: 15px; line-height: 1;
+    padding: 2px 4px; cursor: pointer; opacity: .7; font-family: inherit;
+  }
+  .mute:active { transform: scale(.9); }
+
+  /* 新手引导 */
+  #tutPanel {
+    display: none; background: #1a2436; border: 2px solid #2e5b8f;
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; flex-shrink: 0;
+  }
+  #tutTitle { font-size: 13px; color: #5ec8ff; font-weight: 700; letter-spacing: 1px; }
+  #tutText { font-size: 14px; color: #c8ccd8; line-height: 1.65; margin-top: 5px; }
+  #tutText b { color: #ffd24d; font-weight: 700; }
+  #btnTutSkip {
+    display: block; margin: 9px auto 0; background: none; border: none;
+    color: #5b6178; font-size: 12px; font-family: inherit;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  }
+  body.tut #rulebar { margin-bottom: 8px; }
+  body.tut #timerbar, body.tut .timerwrap { display: none; }
+
+  .seg { display: flex; gap: 7px; margin-top: 16px; }
+  .sev {
+    padding: 9px 20px; border-radius: 10px; border: 2px solid #2a2f40;
+    background: #181b25; color: #7c8298; font-size: 14px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+  }
+  .sev.on { border-color: #8fc4ff; color: #8fc4ff; background: #14212f; }
+
+  .nick {
+    margin-top: 14px; padding: 11px 16px; width: min(240px, 72vw);
+    border-radius: 10px; border: 2px solid #2a2f40; background: #181b25;
+    color: #e8e8ee; font-size: 15px; text-align: center; font-family: inherit;
+    outline: none;
+  }
+  .nick:focus { border-color: #5ec8ff; }
+  .nick::placeholder { color: #4f556b; }
+
+  .linkbtn {
+    margin-top: 14px; background: none; border: none; color: #5ec8ff;
+    font-size: 13px; font-family: inherit; cursor: pointer; text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .rankLine { font-size: 15px; color: #ffd24d; font-weight: 700; margin-top: 2px; min-height: 20px; }
+
+  /* PK 对比表 */
+  .pkTable { width: 100%; margin: 14px 0 4px; }
+  .pkRow {
+    display: grid; grid-template-columns: 1fr 74px 1fr; align-items: center;
+    padding: 9px 0; border-bottom: 1px solid #1c2030; font-size: 15px;
+  }
+  .pkRow .k { color: #7c8298; font-size: 12px; }
+  .pkRow .v { font-weight: 800; font-size: 20px; color: #c8ccd8; }
+  .pkRow .win { color: #ffd24d; }
+  .pkHead { font-size: 14px; font-weight: 700; color: #e8e8ee; padding-bottom: 4px; }
+
+  /* 排行榜 */
+  .lbList { width: 100%; max-height: 380px; overflow-y: auto; margin: 10px 0 4px; }
+  .lbRow {
+    display: grid; grid-template-columns: 34px 1fr auto; align-items: center;
+    padding: 9px 6px; border-bottom: 1px solid #1c2030; font-size: 15px;
+  }
+  .lbRow .r { color: #7c8298; font-weight: 700; }
+  .lbRow .n { color: #c8ccd8; text-align: left; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lbRow .s { color: #ffd24d; font-weight: 800; }
+  .lbRow.me { background: #20263a; border-radius: 8px; }
+  .lbEmpty { color: #5b6178; font-size: 14px; padding: 24px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="overlay show" id="startOv">
+    <h1>颜色大逃亡</h1>
+    <div class="sub">字、字的颜色、旁边的图形<br>三样故意不一样</div>
+    <div class="lines">
+      按字义点 → 点字说的颜色<br>
+      按颜色点 → 点字长的颜色<br>
+      按图形点 → 点图形的颜色
+    </div>
+    <div class="sub" style="color:#ffd24d">规则会变，变的时候会暂停</div>
+
+    <div class="seg" id="segMode">
+      <button class="sev on" data-m="solo">单人</button>
+      <button class="sev" data-m="pk">双人 PK</button>
+    </div>
+
+    <div class="diffs" id="diffs">
+      <button class="diff on" data-d="easy">简单</button>
+      <button class="diff" data-d="normal">普通</button>
+      <button class="diff" data-d="hard">困难</button>
+      <button class="diff" data-d="extreme">极限</button>
+    </div>
+
+    <input class="nick" id="nick" maxlength="8" value="player" placeholder="昵称（上榜用）">
+
+    <button class="btn2" id="btnStart">开始</button>
+    <button class="linkbtn" id="btnLb">看看排行榜</button>
+  </div>
+
+  <div class="hud">
+    <span class="hudSide">得分<b id="score">0</b></span>
+    <span class="comboWrap" id="comboWrap" data-tier="0">
+      <b id="comboBox"><em class="x">×</em><span id="combo">0</span></b><i>连击</i>
+    </span>
+    <span class="hudSide">
+      <button class="mute" id="btnMute" aria-label="声音">🔊</button>
+      <span class="lives" id="lives">♥♥♥</span>
+    </span>
+  </div>
+
+  <div class="timerwrap"><div id="timerbar"></div></div>
+
+  <div id="rulebar" class="m0">按字义点</div>
+
+  <div id="tutPanel">
+    <div id="tutTitle">练习 1 / 3</div>
+    <div id="tutText"></div>
+    <button id="btnTutSkip">跳过练习，直接开始</button>
+  </div>
+
+  <div id="stage">
+    <div id="shape">●</div>
+    <div id="word">红</div>
+    <div id="hint"></div>
+  </div>
+
+  <div id="pad"></div>
+
+  <div class="overlay" id="overOv">
+    <h2 id="overTitle">结束了</h2>
+    <div class="big" id="finalScore">0</div>
+    <div class="lines" id="finalLines"></div>
+    <div class="rankLine" id="rankLine"></div>
+    <img id="cardImg" alt="成绩分享卡">
+    <div id="cardTip">长按这张图可以保存，发群里</div>
+    <button class="btn2" id="btnCard">生成分享卡</button>
+    <button class="btn2 ghost" id="btnAgain">再来一局</button>
+    <button class="btn2 ghost" id="btnBack">换个难度</button>
+  </div>
+
+  <div class="overlay" id="handoffOv">
+    <h2 id="handTitle">轮到玩家 2</h2>
+    <div class="lines" id="handLines"></div>
+    <button class="btn2" id="btnHandGo">开始</button>
+  </div>
+
+  <div class="overlay" id="pkOv">
+    <h2 id="pkTitle">对战结果</h2>
+    <div class="pkTable" id="pkTable"></div>
+    <button class="btn2 ghost" id="btnPkAgain">再打一局</button>
+    <button class="btn2 ghost" id="btnPkBack">换个设置</button>
+  </div>
+
+  <div class="overlay" id="lbOv">
+    <h2 id="lbTitle">排行榜</h2>
+    <div class="lbList" id="lbList"></div>
+    <button class="btn2 ghost" id="btnLbClose">关闭</button>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ══════ 改游戏名只改这一行 ══════ */
+  const GAME_TITLE = '颜色大逃亡';
+
+  const COLORS = [
+    { name: '红', hex: '#ff2e2e' },
+    { name: '蓝', hex: '#2f7bff' },
+    { name: '绿', hex: '#1fd45f' },
+    { name: '黄', hex: '#ffe000' }
+  ];
+  const SHAPES = ['●', '■', '▲', '◆'];
+  const MODE_TEXT = ['按字义点', '按颜色点', '按图形的颜色点'];
+  const MODE_CLASS = ['m0', 'm1', 'm2'];
+
+  // 难度：一个系数推所有参数，保证越往后越难，不会反过来
+  // warnX 必须小于 intX，否则预警会长过整个间隔
+  // skip：从第几档起步（极限跳过第一档的热身）
+  const DIFFS = {
+    easy:    { label: '简单', limX: 1.00, intX: 1.00, warnX: 1.00, lives: 3, skip: 0 },
+    normal:  { label: '普通', limX: 0.80, intX: 0.75, warnX: 0.70, lives: 3, skip: 0 },
+    hard:    { label: '困难', limX: 0.62, intX: 0.55, warnX: 0.50, lives: 2, skip: 0 },
+    extreme: { label: '极限', limX: 0.62, intX: 0.42, warnX: 0.36, lives: 1, skip: 1 }
+  };
+
+  // 三档：起始时间 / 可用规则数 / 每题限时 / 换规则间隔 / 预警时长
+  const STAGES = [
+    { from: 0,     modes: 2, limit: 2200, switchMs: 12000, warnMs: 1400 },
+    { from: 20000, modes: 3, limit: 1800, switchMs: 10000, warnMs: 1200 },
+    { from: 45000, modes: 3, limit: 1200, switchMs: 8000,  warnMs: 1000 }
+  ];
+
+  const el = {
+    startOv: document.getElementById('startOv'),
+    overOv: document.getElementById('overOv'),
+    comboWrap: document.getElementById('comboWrap'),
+    comboBox: document.getElementById('comboBox'),
+    score: document.getElementById('score'),
+    combo: document.getElementById('combo'),
+    lives: document.getElementById('lives'),
+    timerbar: document.getElementById('timerbar'),
+    rulebar: document.getElementById('rulebar'),
+    stage: document.getElementById('stage'),
+    shape: document.getElementById('shape'),
+    word: document.getElementById('word'),
+    hint: document.getElementById('hint'),
+    pad: document.getElementById('pad'),
+    overTitle: document.getElementById('overTitle'),
+    finalScore: document.getElementById('finalScore'),
+    finalLines: document.getElementById('finalLines'),
+    cardImg: document.getElementById('cardImg'),
+    cardTip: document.getElementById('cardTip'),
+    btnStart: document.getElementById('btnStart'),
+    btnCard: document.getElementById('btnCard'),
+    btnBack: document.getElementById('btnBack'),
+    btnAgain: document.getElementById('btnAgain'),
+    rankLine: document.getElementById('rankLine'),
+    nick: document.getElementById('nick'),
+    segMode: document.getElementById('segMode'),
+    handoffOv: document.getElementById('handoffOv'),
+    handTitle: document.getElementById('handTitle'),
+    handLines: document.getElementById('handLines'),
+    btnHandGo: document.getElementById('btnHandGo'),
+    pkOv: document.getElementById('pkOv'),
+    pkTitle: document.getElementById('pkTitle'),
+    pkTable: document.getElementById('pkTable'),
+    btnPkAgain: document.getElementById('btnPkAgain'),
+    btnPkBack: document.getElementById('btnPkBack'),
+    lbOv: document.getElementById('lbOv'),
+    lbTitle: document.getElementById('lbTitle'),
+    lbList: document.getElementById('lbList'),
+    btnLb: document.getElementById('btnLb'),
+    btnLbClose: document.getElementById('btnLbClose'),
+    btnMute: document.getElementById('btnMute'),
+    tutPanel: document.getElementById('tutPanel'),
+    tutTitle: document.getElementById('tutTitle'),
+    tutText: document.getElementById('tutText'),
+    btnTutSkip: document.getElementById('btnTutSkip')
+  };
+
+  /* ══════ 音效：用 Web Audio 现场合成，不依赖任何音频文件 ══════ */
+  let actx = null;
+  function initAudio() {
+    if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { actx = new AC(); } catch (e) { actx = null; }
+  }
+  function tone(freq, dur, type, vol, delay) {
+    if (!actx || S.muted) return;
+    const t0 = actx.currentTime + (delay || 0);
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.1, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g);
+    g.connect(actx.destination);
+    o.start(t0);
+    o.stop(t0 + dur + 0.03);
+  }
+  function sfxCorrect()   { tone(880, 0.07, 'sine', 0.09); tone(1320, 0.06, 'sine', 0.055, 0.045); }
+  function sfxWrong()     { tone(190, 0.17, 'sawtooth', 0.09); tone(115, 0.22, 'sawtooth', 0.07, 0.05); }
+  function sfxMilestone() { tone(1046, 0.09, 'triangle', 0.085); tone(1568, 0.1, 'triangle', 0.06, 0.07); }
+  function sfxWarn()      { tone(560, 0.055, 'square', 0.045); tone(560, 0.055, 'square', 0.045, 0.15); }
+  function sfxChange()    { tone(700, 0.08, 'triangle', 0.075); tone(1050, 0.09, 'triangle', 0.06, 0.07); }
+  function sfxOver()      { tone(520, 0.15, 'sine', 0.085); tone(390, 0.17, 'sine', 0.085, 0.14); tone(260, 0.3, 'sine', 0.085, 0.3); }
+
+  /* ══════ 新手引导：用游戏本身教游戏，三道确定的题 ══════ */
+  const TUT_STEPS = [
+    {
+      mode: 0, word: 0, color: 1, shape: 2, shapeId: 1,
+      title: '练习 1 / 3　·　按字义点',
+      text: '规则是「按字义点」——看这个字<b>说的是什么颜色</b>，就点哪个。<br>' +
+            '这个字写的是「红」，所以要点「红」。注意它被涂成了蓝色，别被带跑。'
+    },
+    {
+      mode: 1, word: 2, color: 3, shape: 0, shapeId: 2,
+      title: '练习 2 / 3　·　按颜色点',
+      text: '规则换成「按颜色点」了——这次看这个字<b>被涂成了什么颜色</b>。<br>' +
+            '字写的是「绿」，但它被涂成了黄色，所以要点「黄」。'
+    },
+    {
+      mode: 2, word: 3, color: 0, shape: 1, shapeId: 0,
+      title: '练习 3 / 3　·　按图形的颜色点',
+      text: '最后一条规则——看<b>上面那个图形是什么颜色</b>，和字无关。<br>' +
+            '这个图形是蓝色，所以要点「蓝」。<br>' +
+            '正式游戏里，规则每隔几秒就会在这三种之间换，换之前会暂停提醒你。'
+    }
+  ];
+
+  function startTutorial() {
+    stopAll();
+    S.tut = 0;
+    document.body.classList.add('tut');
+    el.startOv.classList.remove('show');
+    el.overOv.classList.remove('show');
+    el.tutPanel.style.display = 'block';
+    renderTut();
+  }
+
+  function renderTut() {
+    const st = TUT_STEPS[S.tut];
+    el.tutTitle.textContent = st.title;
+    el.tutText.innerHTML = st.text;
+    el.rulebar.textContent = MODE_TEXT[st.mode];
+    el.rulebar.className = MODE_CLASS[st.mode];
+    el.word.textContent = COLORS[st.word].name;
+    el.word.style.color = COLORS[st.color].hex;
+    el.shape.textContent = SHAPES[st.shapeId];
+    el.shape.style.color = COLORS[st.shape].hex;
+    el.stage.className = '';
+    el.timerbar.className = '';
+    el.timerbar.style.transform = 'scaleX(1)';
+    buttons.forEach(function (b) { b.disabled = false; b.classList.remove('hint'); });
+  }
+
+  function tutPick(i) {
+    const st = TUT_STEPS[S.tut];
+    const right = st.mode === 0 ? st.word : st.mode === 1 ? st.color : st.shape;
+    if (i === right) {
+      sfxCorrect();
+      S.tut++;
+      if (S.tut >= TUT_STEPS.length) endTutorial();
+      else setTimeout(renderTut, 160);
+    } else {
+      sfxWrong();
+      el.stage.className = 'bad';
+      buttons[right].classList.add('hint');
+      setTimeout(function () {
+        el.stage.className = '';
+        buttons[right].classList.remove('hint');
+      }, 800);
+    }
+  }
+
+  function endTutorial() {
+    S.tut = -1;
+    document.body.classList.remove('tut');
+    el.tutPanel.style.display = 'none';
+    reset();
+  }
+
+  COLORS.forEach(function (c, i) {
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.style.background = c.hex;
+    b.textContent = c.name;
+    b.addEventListener('click', function () { onPick(i); });
+    el.pad.appendChild(b);
+  });
+  const buttons = Array.prototype.slice.call(el.pad.children);
+
+  const S = {
+    running: false,
+    diff: 'easy',
+    mode2: 'solo',
+    pkTurn: 1,
+    pk: [],
+    muted: false,
+    tut: -1,
+    maxLives: 3,
+    score: 0, combo: 0, maxCombo: 0,
+    lives: 3, mistakes: 0, reversals: 0, answered: 0, correct: 0,
+    mode: 0,
+    wordIdx: 0, colorIdx: 0, shapeIdx: 0,
+    stageIdx: 0, elapsed: 0,
+    lock: false,
+    paused: false,
+    answerTimer: null, ruleTimer: null, warnTimer: null,
+    rafId: null
+  };
+
+  function stageOf(ms) {
+    if (ms >= STAGES[2].from) return 2;
+    if (ms >= STAGES[1].from) return 1;
+    return 0;
+  }
+  function spec() {
+    const d = DIFFS[S.diff];
+    const st = STAGES[Math.max(stageOf(S.elapsed), d.skip)];
+    return {
+      modes: st.modes,
+      limit: Math.round(st.limit * d.limX),
+      switchMs: Math.round(st.switchMs * d.intX),
+      warnMs: Math.round(st.warnMs * d.warnX)
+    };
+  }
+
+  /* 三个颜色互不相同，规则一变答案就全换 */
+  function pickThreeDistinct() {
+    const pool = [0, 1, 2, 3];
+    const w = pool.splice(Math.floor(Math.random() * 4), 1)[0];
+    const c = pool.splice(Math.floor(Math.random() * 3), 1)[0];
+    const p = pool.splice(Math.floor(Math.random() * 2), 1)[0];
+    return { w: w, c: c, p: p };
+  }
+
+  function nextQuestion() {
+    if (!S.running || S.paused) return;
+    clearTimeout(S.answerTimer);
+    S.lock = false;
+
+    const r = pickThreeDistinct();
+    S.wordIdx = r.w; S.colorIdx = r.c; S.shapeIdx = r.p;
+
+    el.stage.className = '';
+    el.word.textContent = COLORS[r.w].name;
+    el.word.style.color = COLORS[r.c].hex;
+    el.shape.textContent = SHAPES[Math.floor(Math.random() * 4)];
+    el.shape.style.color = COLORS[r.p].hex;
+
+    buttons.forEach(function (b) { b.disabled = false; b.classList.remove('hint'); });
+
+    const limit = spec().limit;
+    const bar = el.timerbar;
+    bar.style.transition = 'none';
+    bar.className = '';
+    bar.style.transform = 'scaleX(1)';
+    void bar.offsetWidth;
+    bar.style.transition = 'transform ' + limit + 'ms linear, background .12s';
+    bar.style.transform = 'scaleX(0)';
+    setTimeout(function () { if (!S.lock) bar.classList.add('warn'); }, limit * 0.55);
+    setTimeout(function () { if (!S.lock) bar.classList.add('danger'); }, limit * 0.8);
+
+    S.answerTimer = setTimeout(function () {
+      if (S.lock || !S.running) return;
+      S.lock = true;
+      judge(-1);
+    }, limit);
+  }
+
+  function correctIndex() {
+    if (S.mode === 0) return S.wordIdx;
+    if (S.mode === 1) return S.colorIdx;
+    return S.shapeIdx;
+  }
+
+  function onPick(i) {
+    if (S.tut >= 0) { tutPick(i); return; }
+    if (!S.running || S.lock) return;
+    S.lock = true;
+    clearTimeout(S.answerTimer);
+    judge(i);
+  }
+
+  function judge(i) {
+    const right = correctIndex();
+    S.answered++;
+
+    if (i === right) {
+      S.correct++;
+      S.combo++;
+      if (S.combo > S.maxCombo) S.maxCombo = S.combo;
+      S.score += 2 + Math.min(8, Math.floor(S.combo / 3));
+      el.stage.className = 'ok';
+      updateHud();
+      punchCombo('pop');
+      sfxCorrect();
+      if (S.combo % 5 === 0) sfxMilestone();
+      setTimeout(function () { if (S.running) nextQuestion(); }, 180);
+    } else {
+      S.mistakes++;
+      sfxWrong();
+      if (S.combo >= 5) punchCombo('drop');
+      S.combo = 0;
+      S.lives--;
+      el.stage.className = 'bad';
+      buttons[right].classList.add('hint');
+      updateHud();
+      if (S.lives <= 0) {
+        setTimeout(gameOver, 480);
+      } else {
+        setTimeout(function () { if (S.running) nextQuestion(); }, 480);
+      }
+    }
+  }
+
+  function updateHud() {
+    el.score.textContent = S.score;
+    el.combo.textContent = S.combo;
+    const t = S.combo >= 30 ? 4 : S.combo >= 20 ? 3 : S.combo >= 10 ? 2 : S.combo >= 5 ? 1 : 0;
+    el.comboWrap.dataset.tier = t;
+    el.lives.textContent = '♥'.repeat(Math.max(0, S.lives)) + '♡'.repeat(Math.max(0, S.maxLives - S.lives));
+  }
+
+  function punchCombo(cls) {
+    el.comboBox.classList.remove('pop', 'drop');
+    void el.comboBox.offsetWidth;
+    el.comboBox.classList.add(cls);
+  }
+
+  function setMode(m, animate) {
+    S.mode = m;
+    el.rulebar.textContent = MODE_TEXT[m];
+    el.rulebar.className = MODE_CLASS[m];
+    if (animate) {
+      el.rulebar.classList.add('flash');
+      setTimeout(function () { el.rulebar.classList.remove('flash'); }, 430);
+    }
+  }
+
+  function nextMode() {
+    const total = spec().modes;
+    let m = S.mode;
+    do { m = Math.floor(Math.random() * total); } while (m === S.mode && total > 1);
+    return m;
+  }
+
+  /* 换规则前：先暂停，把下一条规则写清楚，再切过去 */
+  function scheduleCycle() {
+    clearTimeout(S.ruleTimer);
+    clearTimeout(S.warnTimer);
+
+    const sp = spec();
+    const lead = sp.warnMs;
+    const wait = Math.max(400, sp.switchMs - lead);
+    const pendingMode = nextMode();
+
+    S.ruleTimer = setTimeout(function () {
+      if (!S.running) return;
+      // 正好撞上换关，让换关先来
+      if (stageOf(S.elapsed) !== S.stageIdx) { scheduleCycle(); return; }
+
+      // —— 暂停，预告下一条规则 ——
+      S.paused = true;
+      S.lock = true;
+      clearTimeout(S.answerTimer);
+      el.timerbar.style.transition = 'none';
+      el.timerbar.style.transform = 'scaleX(1)';
+      el.timerbar.className = 'pause';
+      buttons.forEach(function (b) { b.disabled = true; });
+
+      el.rulebar.textContent = '改成 ' + MODE_TEXT[pendingMode];
+      el.rulebar.className = MODE_CLASS[pendingMode] + ' pending';
+      sfxWarn();
+
+      S.warnTimer = setTimeout(function () {
+        if (!S.running) return;
+        S.paused = false;
+        setMode(pendingMode, true);
+        sfxChange();
+        S.reversals++;
+        scheduleCycle();
+        nextQuestion();
+      }, lead);
+    }, wait);
+  }
+
+  function loop(ts) {
+    if (!S.running) return;
+    if (!S.t0) S.t0 = ts;
+    S.elapsed = ts - S.t0;
+
+    const si = stageOf(S.elapsed);
+    if (si !== S.stageIdx) {
+      S.stageIdx = si;
+      onStageChange(si);
+    }
+    S.rafId = requestAnimationFrame(loop);
+  }
+
+  function onStageChange(si) {
+    el.hint.textContent = si === 1 ? '图形来了' : '三种规则全开';
+    setTimeout(function () { el.hint.textContent = ''; }, 1600);
+    // 错开一拍，别让「提示」和「换规则」撞在同一秒
+    clearTimeout(S.ruleTimer);
+    clearTimeout(S.warnTimer);
+    setMode(S.mode, false);          // 万一正处在预警状态，先复位
+    S.ruleTimer = setTimeout(function () { if (S.running) scheduleCycle(); }, 1600);
+  }
+
+  function reset() {
+    clearTimeout(S.answerTimer);
+    clearTimeout(S.ruleTimer);
+    clearTimeout(S.warnTimer);
+    cancelAnimationFrame(S.rafId);
+
+    S.running = true;
+    S.score = 0; S.combo = 0; S.maxCombo = 0;
+    S.maxLives = DIFFS[S.diff].lives;
+    S.lives = S.maxLives;
+    S.mistakes = 0; S.reversals = 0;
+    S.answered = 0; S.correct = 0;
+    S.stageIdx = DIFFS[S.diff].skip; S.elapsed = 0; S.t0 = 0;
+    S.lock = false;
+    S.paused = false;
+
+    S.nick = (el.nick.value || '').trim().slice(0, 8) || 'player';
+
+    el.startOv.classList.remove('show');
+    el.overOv.classList.remove('show');
+    el.handoffOv.classList.remove('show');
+    el.pkOv.classList.remove('show');
+    el.lbOv.classList.remove('show');
+    el.rankLine.textContent = '';
+    el.cardImg.style.display = 'none';
+    el.cardTip.style.display = 'none';
+    el.hint.textContent = '';
+
+    setMode(0, false);
+    updateHud();
+
+    S.rafId = requestAnimationFrame(loop);
+    scheduleCycle();
+    nextQuestion();
+  }
+
+  /* ══════ 排行榜：存在这台设备上，按难度分开 ══════ */
+  const LB_KEY = 'cgt_board_v1';
+  const LB_MAX = 10;
+
+  function loadLB() {
+    try { return JSON.parse(localStorage.getItem(LB_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveLB(o) {
+    try { localStorage.setItem(LB_KEY, JSON.stringify(o)); } catch (e) {}
+  }
+  function addScore(diff, rec) {
+    const all = loadLB();
+    const arr = all[diff] || [];
+    arr.push(rec);
+    arr.sort(function (a, b) { return b.score - a.score; });
+    all[diff] = arr.slice(0, LB_MAX);
+    saveLB(all);
+    const idx = all[diff].indexOf(rec);
+    return idx < 0 ? 0 : idx + 1;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function renderLB(diff) {
+    const arr = loadLB()[diff] || [];
+    if (!arr.length) return '<div class="lbEmpty">这一档还没人上榜</div>';
+    return arr.map(function (r, i) {
+      return '<div class="lbRow"><span class="r">' + (i + 1) + '</span>' +
+             '<span class="n">' + esc(r.name || '无名') + '</span>' +
+             '<span class="s">' + r.score + '</span></div>';
+    }).join('');
+  }
+
+  function buildResult() {
+    return {
+      name: S.mode2 === 'pk' ? ('玩家 ' + S.pkTurn) : (S.nick || 'player'),
+      score: S.score,
+      combo: S.maxCombo,
+      acc: S.answered > 0 ? Math.round(S.correct / S.answered * 100) : 0,
+      sec: Math.floor(S.elapsed / 1000),
+      rev: S.reversals,
+      mistakes: S.mistakes
+    };
+  }
+
+  function stopAll() {
+    S.running = false;
+    clearTimeout(S.answerTimer);
+    clearTimeout(S.ruleTimer);
+    clearTimeout(S.warnTimer);
+    cancelAnimationFrame(S.rafId);
+  }
+
+  function gameOver() {
+    stopAll();
+    sfxOver();
+    const r = buildResult();
+
+    if (S.mode2 === 'pk') {
+      S.pk.push(r);
+      if (S.pkTurn === 1) showHandoff(); else showPkResult();
+      return;
+    }
+
+    let rank = 0;
+    if (r.score > 0) {
+      rank = addScore(S.diff, {
+        name: r.name, score: r.score, combo: r.combo,
+        acc: r.acc, sec: r.sec, date: new Date().toISOString().slice(0, 10)
+      });
+    }
+
+    el.overOv.classList.add('show');
+    el.finalScore.textContent = r.score;
+    el.overTitle.textContent = DIFFS[S.diff].label + ' · 撑到 ' + r.rev + ' 次规则反转';
+    el.finalLines.innerHTML =
+      '最高连击 <b>' + r.combo + '</b>　失误 <b>' + r.mistakes + '</b> 次<br>' +
+      '正确率 <b>' + r.acc + '%</b>　坚持 <b>' + r.sec + '</b> 秒';
+    el.rankLine.textContent = rank ? DIFFS[S.diff].label + '榜第 ' + rank + ' 名' : '';
+    el.cardImg.style.display = 'none';
+    el.cardTip.style.display = 'none';
+  }
+
+  function showHandoff() {
+    const r = S.pk[0];
+    el.handTitle.textContent = '轮到玩家 2';
+    el.handLines.innerHTML =
+      '玩家 1 拿了 <b>' + r.score + '</b> 分<br>' +
+      '难度：' + DIFFS[S.diff].label + '<br><br>' +
+      '把手机递给对方，准备好了再开始';
+    el.handoffOv.classList.add('show');
+  }
+
+  function showPkResult() {
+    const a = S.pk[0], b = S.pk[1];
+    const title = a.score > b.score ? '玩家 1 赢'
+                : b.score > a.score ? '玩家 2 赢' : '打平了';
+
+    const rows = [
+      ['得分', a.score, b.score],
+      ['最高连击', a.combo, b.combo],
+      ['正确率', a.acc, b.acc],
+      ['坚持时间', a.sec, b.sec]
+    ];
+
+    let html = '<div class="pkRow pkHead"><span>玩家 1</span><span class="k">' +
+               DIFFS[S.diff].label + '</span><span>玩家 2</span></div>';
+    rows.forEach(function (row) {
+      const na = Number(row[1]), nb = Number(row[2]);
+      const aw = na > nb ? ' win' : '';
+      const bw = nb > na ? ' win' : '';
+      html += '<div class="pkRow"><span class="v' + aw + '">' + row[1] +
+              '</span><span class="k">' + row[0] + '</span>' +
+              '<span class="v' + bw + '">' + row[2] + '</span></div>';
+    });
+
+    el.pkTitle.textContent = title;
+    el.pkTable.innerHTML = html;
+    el.pkOv.classList.add('show');
+  }
+
+  /* ══════ 分享卡 ══════ */
+  function makeCard() {
+    const W = 750, H = 1000;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1a1f2e');
+    bg.addColorStop(1, '#0e1017');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+
+    COLORS.forEach(function (c, i) {
+      g.fillStyle = c.hex;
+      g.fillRect(i * W / 4, 0, W / 4, 12);
+    });
+
+    g.textAlign = 'center';
+
+    g.fillStyle = '#ffffff';
+    g.font = '800 64px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(GAME_TITLE, W / 2, 140);
+
+    g.fillStyle = '#7c8298';
+    g.font = '28px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(DIFFS[S.diff].label + '难度 · 撑到 ' + S.reversals + ' 次规则反转', W / 2, 190);
+
+    g.fillStyle = '#5ec8ff';
+    g.font = '800 150px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(String(S.score), W / 2, 360);
+
+    g.fillStyle = '#7c8298';
+    g.font = '26px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText('得分', W / 2, 405);
+
+    const acc = S.answered > 0 ? Math.round(S.correct / S.answered * 100) : 0;
+    const stat = [
+      ['最高连击', String(S.maxCombo)],
+      ['正确率', acc + '%'],
+      ['坚持时间', Math.floor(S.elapsed / 1000) + 's']
+    ];
+    stat.forEach(function (s, i) {
+      const x = 125 + i * 250;
+      g.fillStyle = '#ffd24d';
+      g.font = '800 58px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.fillText(s[1], x, 540);
+      g.fillStyle = '#7c8298';
+      g.font = '24px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.fillText(s[0], x, 580);
+    });
+
+    g.fillStyle = '#c8ccd8';
+    g.font = '30px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText('难的不是反应，是刚养成的习惯', W / 2, 720);
+
+    COLORS.forEach(function (c, i) {
+      g.beginPath();
+      g.fillStyle = c.hex;
+      g.arc(200 + i * 117, 820, 34, 0, Math.PI * 2);
+      g.fill();
+    });
+
+    g.fillStyle = '#4a5068';
+    g.font = '22px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText('你能撑过几次？', W / 2, 920);
+
+    el.cardImg.src = cv.toDataURL('image/png');
+    el.cardImg.style.display = 'block';
+    el.cardTip.style.display = 'block';
+  }
+
+  function backToStart() {
+    stopAll();
+    el.overOv.classList.remove('show');
+    el.handoffOv.classList.remove('show');
+    el.pkOv.classList.remove('show');
+    el.lbOv.classList.remove('show');
+    el.startOv.classList.add('show');
+  }
+
+  /* 难度选择 */
+  const diffBtns = Array.prototype.slice.call(document.querySelectorAll('#diffs .diff'));
+  diffBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      S.diff = b.dataset.d;
+      diffBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+    });
+  });
+
+  /* 模式：单人 / 双人 PK */
+  const modeBtns = Array.prototype.slice.call(document.querySelectorAll('#segMode .sev'));
+  modeBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      S.mode2 = b.dataset.m;
+      modeBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      el.nick.style.display = S.mode2 === 'solo' ? '' : 'none';
+    });
+  });
+
+  /* 排行榜 */
+  el.btnLb.addEventListener('click', function () {
+    el.lbTitle.textContent = DIFFS[S.diff].label + ' 排行榜';
+    el.lbList.innerHTML = renderLB(S.diff);
+    el.lbOv.classList.add('show');
+  });
+  el.btnLbClose.addEventListener('click', function () {
+    el.lbOv.classList.remove('show');
+  });
+
+  /* 声音开关 */
+  try { S.muted = localStorage.getItem('cgt_mute') === '1'; } catch (e) {}
+  el.btnMute.textContent = S.muted ? '🔇' : '🔊';
+  el.btnMute.addEventListener('click', function (e) {
+    e.stopPropagation();
+    S.muted = !S.muted;
+    el.btnMute.textContent = S.muted ? '🔇' : '🔊';
+    try { localStorage.setItem('cgt_mute', S.muted ? '1' : '0'); } catch (er) {}
+    if (!S.muted) { initAudio(); sfxCorrect(); }
+  });
+
+  el.btnStart.addEventListener('click', function () {
+    initAudio();
+    S.pk = [];
+    S.pkTurn = 1;
+    startTutorial();
+  });
+  el.btnTutSkip.addEventListener('click', endTutorial);
+  el.btnAgain.addEventListener('click', reset);
+  el.btnBack.addEventListener('click', backToStart);
+  el.btnCard.addEventListener('click', makeCard);
+
+  el.btnHandGo.addEventListener('click', function () {
+    S.pkTurn = 2;
+    reset();
+  });
+  el.btnPkAgain.addEventListener('click', function () {
+    S.pk = [];
+    S.pkTurn = 1;
+    reset();
+  });
+  el.btnPkBack.addEventListener('click', backToStart);
+
+  window.addEventListener('keydown', function (e) {
+    const i = ['1', '2', '3', '4'].indexOf(e.key);
+    if (i >= 0) onPick(i);
+  });
+
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+
+  updateHud();
+})();
+</script>
+</body>
+</html>
